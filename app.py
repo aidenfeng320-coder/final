@@ -1,4 +1,4 @@
-"""图形界面：K 线图 + 买卖点标注 + 盈亏比/胜率计算器。
+"""图形界面：实时监控 + K 线图 + 买卖点标注 + 盈亏比/胜率计算器。
 
 启动方式：
   PyCharm 里右键 run_app.py → Run（会自动打开浏览器）
@@ -77,26 +77,34 @@ def get_config(market: str):
 
 
 # ---------------------------------------------------------------- 侧边栏
+PAGE_LIVE, PAGE_ONE = "📡 实时监控（自动算买点）", "📊 个股分析（图表 + 计算器）"
 with st.sidebar:
     st.header("📈 右侧波段交易系统")
+    page = st.radio("页面", [PAGE_LIVE, PAGE_ONE], index=0)
     market = st.selectbox("市场", list(MARKETS), format_func=lambda m: MARKETS[m])
-    existing = sorted(p.stem for p in data_dir(market).glob("*.csv")) if data_dir(market).exists() else []
-    default = DEFAULT_SYMBOL[market]
-    choice = st.selectbox("选择已下载的代码", ["（手动输入）"] + existing,
-                          index=(existing.index(default) + 1) if default in existing else 0)
-    typed = st.text_input("或输入代码（美股 AAPL / 加股 SHOP.TO / 币 BTC-USD）",
-                          value="" if choice != "（手动输入）" else default)
-    symbol = (typed.strip().upper() if typed.strip() else choice)
-    if "refresh" not in st.session_state:
-        st.session_state.refresh = 0
-    if st.button("🔄 下载/更新最新行情", width="stretch"):
-        st.session_state.refresh += 1
-    lookback = st.slider("图表显示最近多少根 K 线", 60, 1500, 250, step=10)
     equity = st.number_input("账户总权益", min_value=100.0, value=100000.0, step=1000.0)
-    show_trades = st.checkbox("在图上显示系统历史买卖点（回测）", value=True)
-    show_signals = st.checkbox("在图上显示买入信号", value=True)
+    if page == PAGE_ONE:
+        existing = sorted(p.stem for p in data_dir(market).glob("*.csv")) if data_dir(market).exists() else []
+        default = DEFAULT_SYMBOL[market]
+        choice = st.selectbox("选择已下载的代码", ["（手动输入）"] + existing,
+                              index=(existing.index(default) + 1) if default in existing else 0)
+        typed = st.text_input("或输入代码（美股 AAPL / 加股 SHOP.TO / 币 BTC-USD）",
+                              value="" if choice != "（手动输入）" else default)
+        symbol = (typed.strip().upper() if typed.strip() else choice)
+        if "refresh" not in st.session_state:
+            st.session_state.refresh = 0
+        if st.button("🔄 下载/更新最新行情", width="stretch"):
+            st.session_state.refresh += 1
+        lookback = st.slider("图表显示最近多少根 K 线", 60, 1500, 250, step=10)
+        show_trades = st.checkbox("在图上显示系统历史买卖点（回测）", value=True)
+        show_signals = st.checkbox("在图上显示买入信号", value=True)
 
 cfg = get_config(market)
+
+if page == PAGE_LIVE:
+    from live_page import render_live
+    render_live(market, cfg, equity, ROOT, INDEX[market])
+    st.stop()
 
 with st.spinner(f"加载 {symbol} 行情…"):
     df = load_symbol(market, symbol, st.session_state.refresh)
