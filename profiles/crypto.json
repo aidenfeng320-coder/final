@@ -1,6 +1,8 @@
 {
-  "_说明": "我的crypto配置：10万以内资金、回撤≤10%、持有3-10天、只做回踩转强。按自己账户修改 initial_capital。",
+  "_说明": "加密货币：回撤≤10%、持有3-10天、只做回踩转强。取消部分止盈；每笔风险0.75%（回测最大回撤约6-7%，留有余量）。大盘过滤用 BTC-USD。",
   "market": "crypto",
   "preset": "personal",
-  "initial_capital": 100000
+  "initial_capital": 100000,
+  "take_profit_pct": 0,
+  "risk_per_trade": 0.0075
 }

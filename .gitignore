@@ -5,3 +5,5 @@ data/
 results/
 my_config.json
 positions.json
+data_*/
+idx/

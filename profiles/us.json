@@ -1,6 +1,7 @@
 {
-  "_说明": "我的us配置：10万以内资金、回撤≤10%、持有3-10天、只做回踩转强。按自己账户修改 initial_capital。",
+  "_说明": "美股：10万以内、回撤≤10%、持有3-10天、只做回踩转强。真实数据回测后取消1.5R部分止盈（两段时间都更好）。",
   "market": "us",
   "preset": "personal",
-  "initial_capital": 100000
+  "initial_capital": 100000,
+  "take_profit_pct": 0
 }
