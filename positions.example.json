@@ -1,0 +1,4 @@
+[
+  {"symbol": "600519", "entry_date": "2026-11-20", "entry_price": 1500.0, "shares": 100, "init_stop": 1440.0},
+  {"symbol": "000858", "entry_date": "2026-11-25", "entry_price": 130.5, "shares": 300, "init_stop": 124.0, "partial_done": false}
+]
