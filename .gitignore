@@ -7,3 +7,4 @@ idx/
 my_config.json
 positions.json
 results/
+.venv/
