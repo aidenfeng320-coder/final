@@ -1,0 +1,6 @@
+pandas>=2.0
+numpy>=1.24
+# 可选：下载 A 股数据
+# akshare
+# 开发测试
+pytest
