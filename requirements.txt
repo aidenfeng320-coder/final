@@ -1,6 +1,7 @@
 pandas>=2.0
 numpy>=1.24
 # 可选：下载 A 股数据
-# akshare
+# akshare      # A 股数据
+# yfinance     # 美股 / 加股 / 加密货币数据
 # 开发测试
 pytest

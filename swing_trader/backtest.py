@@ -2,7 +2,7 @@
 
 执行顺序（每个交易日）：
   1. 开盘：执行昨日收盘产生的离场指令
-  2. 开盘：按评分执行昨日收盘产生的买入信号（高开过多/一字涨停放弃）
+  2. 开盘：按评分执行昨日收盘产生的买入信号（高开过多/一字涨停放弃；回撤熔断时减仓或暂停）
   3. 盘中：已持仓（非当日买入，T+1）检查止损、2R 部分止盈
   4. 收盘：更新移动止损，检查收盘离场条件，生成新信号，记录权益
 """
@@ -15,7 +15,7 @@ import pandas as pd
 
 from .config import Config
 from .metrics import performance
-from .risk import buy_cost, position_size, round_lot, sell_cost
+from .risk import buy_cost, drawdown_risk_mult, position_size, round_lot, sell_cost
 from .strategy import (StopState, close_exit_reason, generate_signals, is_locked_limit,
                        market_filter, update_stop)
 
@@ -25,8 +25,8 @@ class Position:
     symbol: str
     setup: str
     entry_date: pd.Timestamp
-    shares: int
-    initial_shares: int
+    shares: float
+    initial_shares: float
     state: StopState
     cost: float                      # 买入金额 + 手续费
     proceeds: float = 0.0            # 已卖出所得（扣费）
@@ -63,8 +63,11 @@ class Backtester:
         trades: list[dict] = []
         equity_curve: dict = {}
         last_close: dict[str, float] = {}
+        peak = cash                 # 回撤熔断用的权益高点
+        halt_left = 0               # 暂停开仓剩余 K 线数
+        self.halt_events: list = []
 
-        def sell(pos: Position, price: float, shares: int, date, reason: str):
+        def sell(pos: Position, price: float, shares: float, date, reason: str):
             nonlocal cash
             px = price * (1 - cfg.slippage)
             net = px * shares - sell_cost(px, shares, cfg)
@@ -72,7 +75,7 @@ class Backtester:
             pos.proceeds += net
             pos.sold_value += px * shares
             pos.shares -= shares
-            if pos.shares == 0:
+            if pos.shares <= 1e-12:
                 pnl = pos.proceeds - pos.cost
                 init_risk = pos.state.risk_per_share * pos.initial_shares
                 trades.append(dict(
@@ -94,7 +97,13 @@ class Backtester:
                 if pos.pending_exit and bar is not None and not is_locked_limit(bar, cfg, up=False):
                     sell(pos, float(bar["open"]), pos.shares, date, pos.pending_exit)
 
-            # 2. 开盘执行买入
+            # 2. 开盘执行买入（回撤熔断：减仓或暂停）
+            risk_mult = 0.0 if halt_left > 0 else drawdown_risk_mult(equity_prev, peak, cfg)
+            if risk_mult == 0.0 and halt_left == 0:
+                halt_left = max(cfg.dd_cooldown_bars, 1)
+                self.halt_events.append(date)
+            if risk_mult == 0.0:
+                pending_entries = []
             for cand in sorted(pending_entries, key=lambda x: -x["score"]):
                 sym = cand["symbol"]
                 bar = bars.get(sym)
@@ -106,7 +115,7 @@ class Backtester:
                 if open_px > cand["signal_close"] * (1 + cfg.max_entry_gap) or open_px <= cand["stop"]:
                     continue
                 px = open_px * (1 + cfg.slippage)
-                shares = position_size(equity_prev, cash, px, cand["stop"], cfg)
+                shares = position_size(equity_prev, cash, px, cand["stop"], cfg, risk_mult)
                 if shares < cfg.lot_size:
                     continue
                 fee = buy_cost(px, shares, cfg)
@@ -170,6 +179,11 @@ class Backtester:
                                 for s, p in positions.items())
             equity_curve[date] = equity
             equity_prev = equity
+            if halt_left > 0:
+                halt_left -= 1
+                if halt_left == 0:
+                    peak = equity      # 冷静期结束，以当前权益作为新的起点
+            peak = max(peak, equity)
 
             for sym, bar in bars.items():
                 if bool(bar["signal"]) and sym not in positions:
@@ -184,5 +198,5 @@ class Backtester:
 
         eq = pd.Series(equity_curve, name="equity", dtype=float)
         tr = pd.DataFrame(trades)
-        stats = performance(eq, tr, cfg.initial_capital)
+        stats = performance(eq, tr, cfg.initial_capital, cfg.periods_per_year)
         return BacktestResult(equity=eq, trades=tr, stats=stats, signals=self.data)

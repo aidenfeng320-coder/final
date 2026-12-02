@@ -6,19 +6,20 @@ import numpy as np
 import pandas as pd
 
 
-def performance(equity: pd.Series, trades: pd.DataFrame, initial_capital: float) -> dict:
+def performance(equity: pd.Series, trades: pd.DataFrame, initial_capital: float,
+                periods_per_year: int = 252) -> dict:
     res: dict = {}
     if equity.empty:
         return res
     final = float(equity.iloc[-1])
     res["期末权益"] = round(final, 2)
     res["总收益率"] = final / initial_capital - 1
-    years = max(len(equity) / 252, 1e-9)
+    years = max(len(equity) / periods_per_year, 1e-9)
     res["年化收益率"] = (final / initial_capital) ** (1 / years) - 1 if final > 0 else -1.0
     dd = equity / equity.cummax() - 1
     res["最大回撤"] = float(dd.min())
     rets = equity.pct_change().dropna()
-    res["夏普比率"] = float(rets.mean() / rets.std() * np.sqrt(252)) if rets.std() > 0 else 0.0
+    res["夏普比率"] = float(rets.mean() / rets.std() * np.sqrt(periods_per_year)) if rets.std() > 0 else 0.0
     res["卡玛比率"] = res["年化收益率"] / abs(res["最大回撤"]) if res["最大回撤"] < 0 else float("nan")
 
     res["交易次数"] = int(len(trades))

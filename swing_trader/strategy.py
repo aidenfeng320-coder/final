@@ -9,7 +9,7 @@
 出场：
   初始止损 / 保本止损 / 吊灯移动止损 (盘中触发)
   2R 部分止盈 (盘中触发)
-  收盘跌破 MA20、时间止损、最长持有 (次日开盘执行)
+  收盘跌破 MA10/MA20、时间止损、最长持有 (次日开盘执行)
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def generate_signals(df: pd.DataFrame, cfg: Config, market_ok: pd.Series | None 
     breakout = (
         (c > d["prior_high"]) & (d["vol_ratio"] >= cfg.breakout_volume_ratio) & strong_close
     )
-    touched = (low <= d["ma_mid"] * (1 + cfg.pullback_touch_pct)).astype(int)
+    touched = (low <= d[cfg.pullback_ma] * (1 + cfg.pullback_touch_pct)).astype(int)
     recent_touch = touched.rolling(cfg.pullback_window, min_periods=1).max().astype(bool)
     pullback = (
         recent_touch
@@ -116,8 +116,8 @@ def update_stop(state: StopState, bar: pd.Series, cfg: Config) -> float:
 
 def close_exit_reason(state: StopState, bar: pd.Series, hold_days: int, cfg: Config) -> str | None:
     """收盘后检查是否需要次日开盘离场，返回原因或 None。"""
-    if cfg.exit_on_ma_break and pd.notna(bar.get("ma_mid")) and bar["close"] < bar["ma_mid"]:
-        return "收盘跌破中期均线"
+    if cfg.exit_ma != "none" and pd.notna(bar.get(cfg.exit_ma)) and bar["close"] < bar[cfg.exit_ma]:
+        return f"收盘跌破{'MA' + str(cfg.ma_fast) if cfg.exit_ma == 'ma_fast' else 'MA' + str(cfg.ma_mid)}"
     if cfg.time_stop_days and hold_days >= cfg.time_stop_days:
         if state.highest_close < state.entry_price + cfg.time_stop_min_r * state.risk_per_share:
             return "时间止损"

@@ -159,3 +159,79 @@ def test_without_t_plus_one_stops_on_entry_day():
     t = res.trades.iloc[0]
     assert str(t["exit_date"]) == str(idx[0].date())
     assert t["exit_reason"] == "止损/移动止损"
+
+
+# ---------------- 个性化：市场规则、回撤熔断、只做回踩 ----------------
+from swing_trader.risk import drawdown_risk_mult, round_lot  # noqa: E402
+from swing_trader.scanner import px  # noqa: E402
+
+
+def test_market_profiles():
+    us = load_config(market="us", preset="personal")
+    assert us.t_plus_one is False and us.price_limit == 0 and us.lot_size == 1 and us.stamp_tax == 0
+    assert us.enable_breakout is False and us.enable_pullback is True
+    assert us.risk_per_trade == 0.005 and us.max_positions == 3 and us.max_hold_days == 10
+    crypto = load_config(market="crypto", preset="personal")
+    assert crypto.periods_per_year == 365 and crypto.lot_size < 1
+    assert crypto.max_position_pct == 0.33  # 风格预设覆盖市场默认
+    ca = load_config(market="ca")
+    assert ca.market == "ca" and ca.t_plus_one is False
+
+
+def test_config_file_market_and_validation(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"market": "crypto", "preset": "personal"}), encoding="utf-8")
+    assert load_config(p).market == "crypto"
+    p.write_text(json.dumps({"exit_ma": "ma_99"}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_config(p)
+
+
+def test_fractional_lots():
+    assert round_lot(0.12345678, 0.000001) == pytest.approx(0.123456)
+    assert round_lot(257, 100) == 200
+    cfg = load_config(market="crypto")
+    q = position_size(10_000, 10_000, entry=60_000, stop=57_000, cfg=cfg)
+    assert 0 < q < 1
+    assert q * 3_000 <= 10_000 * cfg.risk_per_trade + 1e-6
+
+
+def test_drawdown_risk_mult():
+    cfg = Config(dd_reduce_at=0.05, dd_reduce_factor=0.5, dd_halt_at=0.08)
+    assert drawdown_risk_mult(100, 100, cfg) == 1.0
+    assert drawdown_risk_mult(94, 100, cfg) == 0.5
+    assert drawdown_risk_mult(91, 100, cfg) == 0.0
+    assert drawdown_risk_mult(50, 100, Config()) == 1.0  # 默认不启用
+
+
+def test_breaker_halts_new_entries(market):
+    data, index_df = market
+    base = dict(use_market_filter=False, risk_per_trade=0.03, max_position_pct=0.5)
+    off = Backtester(data, Config(**base)).run()
+    bt = Backtester(data, Config(**base, dd_halt_at=0.03, dd_cooldown_bars=15))
+    on = bt.run()
+    assert bt.halt_events, "高风险下应触发熔断"
+    assert len(on.trades) < len(off.trades)
+    for d in bt.halt_events:  # 熔断当日不应有新开仓
+        assert not (on.trades["entry_date"] == d.date()).any()
+
+
+def test_personal_preset_only_pullback(market):
+    data, _ = market
+    cfg = load_config(market="us", preset="personal")
+    for df in data.values():
+        d = generate_signals(df, cfg)
+        assert not (d["setup"] == "放量突破").any()
+    res = Backtester(data, replace_cfg(cfg, min_avg_amount=0)).run()
+    if len(res.trades):
+        assert res.trades["hold_days"].max() <= cfg.max_hold_days + 1
+
+
+def replace_cfg(cfg, **kw):
+    from dataclasses import replace
+    return replace(cfg, **kw)
+
+
+def test_price_display():
+    assert px(65432.123) == 65432.12
+    assert px(0.0000123456789) == pytest.approx(0.0000123457)

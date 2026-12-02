@@ -4,8 +4,8 @@
   python -m swing_trader backtest --data data/        # 用你自己的 CSV 回测
   python -m swing_trader scan --data data/ --equity 100000
   python -m swing_trader positions --data data/ --positions positions.json
-  python -m swing_trader fetch --symbols 600519,000858 --start 20210101 --out data/
-  python -m swing_trader config --preset conservative > my_config.json
+  python -m swing_trader fetch --source yfinance --symbols AAPL,NVDA,SPY --out data_us/
+  python -m swing_trader config --market us --preset personal > my_us.json
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from pathlib import Path
 import pandas as pd
 
 from .backtest import Backtester
-from .config import PRESETS, load_config
-from .data import fetch_akshare, load_csv, load_dir, synthetic_market
+from .config import MARKETS, PRESETS, load_config
+from .data import fetch_akshare, fetch_yfinance, load_csv, load_dir, synthetic_market
 from .metrics import format_report
 from .scanner import load_positions, review_positions, scan
 
@@ -31,6 +31,7 @@ pd.set_option("display.max_columns", 30)
 def _common(p: argparse.ArgumentParser, need_data: bool = True):
     p.add_argument("--config", help="JSON 配置文件路径")
     p.add_argument("--preset", choices=list(PRESETS), help="风格预设")
+    p.add_argument("--market", choices=list(MARKETS), help="市场：cn A股 / us 美股 / ca 加股 / crypto 加密货币")
     if need_data:
         p.add_argument("--data", required=True, help="CSV 行情目录（每只股票一个文件）")
         p.add_argument("--index", help="指数 CSV，用于大盘过滤（可选）")
@@ -77,13 +78,15 @@ def main(argv: list[str] | None = None) -> int:
     _common(p)
     p.add_argument("--equity", type=float, required=True, help="账户总权益")
     p.add_argument("--cash", type=float, help="可用资金（默认等于总权益）")
+    p.add_argument("--peak", type=float, help="账户历史最高权益，用于回撤熔断提示")
 
     p = sub.add_parser("positions", help="持仓体检：移动止损与离场提示")
     _common(p)
     p.add_argument("--positions", required=True, help="持仓 JSON 文件")
 
-    p = sub.add_parser("fetch", help="用 akshare 下载 A 股日线到 CSV")
-    p.add_argument("--symbols", required=True, help="逗号分隔，如 600519,000858")
+    p = sub.add_parser("fetch", help="下载日线到 CSV（yfinance: 美股/加股/加密货币；akshare: A 股）")
+    p.add_argument("--source", choices=["yfinance", "akshare"], default="yfinance")
+    p.add_argument("--symbols", required=True, help="逗号分隔，如 AAPL,SHOP.TO,BTC-USD 或 600519")
     p.add_argument("--start", default="20200101")
     p.add_argument("--end", default=pd.Timestamp.today().strftime("%Y%m%d"))
     p.add_argument("--out", default="data")
@@ -96,13 +99,18 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "fetch":
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
-        for s in a.symbols.split(","):
-            df = fetch_akshare(s.strip(), a.start, a.end)
-            df.to_csv(out / f"{s.strip()}.csv")
-            print(f"{s}: {len(df)} 条 -> {out / (s.strip() + '.csv')}")
+        fetch = fetch_yfinance if a.source == "yfinance" else fetch_akshare
+        for sym in [x.strip() for x in a.symbols.split(",") if x.strip()]:
+            try:
+                df = fetch(sym, a.start, a.end)
+            except Exception as e:  # 单只失败不影响其他
+                print(f"{sym}: 下载失败 ({e})")
+                continue
+            df.to_csv(out / f"{sym}.csv")
+            print(f"{sym}: {len(df)} 条 -> {out / (sym + '.csv')}")
         return 0
 
-    cfg = load_config(a.config, a.preset)
+    cfg = load_config(a.config, a.preset, a.market)
 
     if a.cmd == "config":
         print(json.dumps({"preset": a.preset or "balanced", **cfg.to_dict()}, ensure_ascii=False, indent=2))
@@ -120,7 +128,15 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "backtest":
         _print_backtest(Backtester(data, cfg, index_df).run(a.start, a.end), a.out)
     elif a.cmd == "scan":
-        res = scan(data, cfg, a.equity, a.cash, index_df)
+        if a.peak:
+            dd = 1 - a.equity / a.peak
+            if cfg.dd_halt_at and dd >= cfg.dd_halt_at:
+                print(f"⚠ 账户回撤 {dd:.1%} 已超过熔断线 {cfg.dd_halt_at:.0%}：暂停开新仓 "
+                      f"{cfg.dd_cooldown_bars} 个交易日，先复盘。")
+            elif cfg.dd_reduce_at and dd >= cfg.dd_reduce_at:
+                print(f"⚠ 账户回撤 {dd:.1%} 超过 {cfg.dd_reduce_at:.0%}：每笔风险已减为 "
+                      f"{cfg.dd_reduce_factor:.0%}。")
+        res = scan(data, cfg, a.equity, a.cash, index_df, a.peak)
         if res.empty:
             print("今日无符合条件的右侧信号。空仓也是一种仓位。")
         else:

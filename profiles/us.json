@@ -1,0 +1,6 @@
+{
+  "_说明": "我的us配置：10万以内资金、回撤≤10%、持有3-10天、只做回踩转强。按自己账户修改 initial_capital。",
+  "market": "us",
+  "preset": "personal",
+  "initial_capital": 100000
+}

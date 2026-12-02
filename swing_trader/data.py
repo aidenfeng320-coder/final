@@ -59,6 +59,23 @@ def fetch_akshare(symbol: str, start: str, end: str, adjust: str = "qfq") -> pd.
     return normalize(raw)
 
 
+def fetch_yfinance(symbol: str, start: str, end: str | None = None) -> pd.DataFrame:
+    """通过 yfinance 下载日线（需要 pip install yfinance），复权价。
+    美股: AAPL、SPY；加拿大 TSX: SHOP.TO、RY.TO、XIU.TO；加密货币: BTC-USD、ETH-USD、SOL-USD。"""
+    try:
+        import yfinance as yf
+    except ImportError as e:  # pragma: no cover
+        raise ImportError("请先安装 yfinance: pip install yfinance") from e
+    raw = yf.download(symbol, start=pd.Timestamp(start).strftime("%Y-%m-%d"),
+                      end=pd.Timestamp(end).strftime("%Y-%m-%d") if end else None,
+                      auto_adjust=True, progress=False)
+    if raw is None or raw.empty:
+        raise ValueError(f"{symbol}: 没有下载到数据")
+    if isinstance(raw.columns, pd.MultiIndex):
+        raw.columns = raw.columns.get_level_values(0)
+    return normalize(raw.reset_index())
+
+
 def fetch_akshare_index(symbol: str = "sh000300") -> pd.DataFrame:  # pragma: no cover
     import akshare as ak
     return normalize(ak.stock_zh_index_daily(symbol=symbol))

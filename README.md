@@ -5,7 +5,50 @@
 
 > ⚠️ 本程序是交易辅助和研究工具，不构成投资建议。任何参数在实盘前都应先用你自己关注的股票做历史回测，并小资金验证。
 
-## 一、交易逻辑
+## 〇、我的定制版（personal）
+
+根据你的情况设定：**美股 / 加股 / 加密货币，资金 10 万以内，回撤 ≤ 10%，持有 3–10 天，只做回踩转强。**
+
+| 项目 | 设定 | 原因 |
+|---|---|---|
+| 买点 | 只做「回踩 MA20 后转强」，关闭放量突破 | 你的偏好；买得低、止损近 |
+| 每笔风险 | 账户 0.5% | 连亏 10 笔约回撤 5%，留出 10% 底线的余量 |
+| 持仓 | 最多 3 只，单只 ≤ 33% | 小资金集中，但不重仓单票 |
+| 止损 | 前低 / 1.8ATR，至少 1ATR | 回踩买点的自然止损位 |
+| 止盈 | 1.5R 卖一半，剩余 2.5ATR 吊灯止损 | 3–10 天的波段，先落袋一部分 |
+| 离场 | 收盘跌破 MA10 次日卖；5 天没到 0.5R 卖；最多 10 天 | 匹配 3–10 天的持有周期 |
+| 回撤熔断 | 回撤 5% 每笔风险减半；回撤 8% 暂停开仓 10 天 | 守住 10% 回撤底线 |
+
+市场规则（`--market`）：
+
+| 市场 | T+1 | 涨跌停 | 最小单位 | 费用 | 其他 |
+|---|---|---|---|---|---|
+| `us` 美股 | 否 | 无 | 1 股 | 零佣金，滑点 0.1% | 过滤 $5 以下、日均成交额 < $2000 万 |
+| `ca` 加股 TSX | 否 | 无 | 1 股 | 零佣金，滑点 0.15% | 过滤 $2 以下、日均成交额 < $200 万 |
+| `crypto` 加密货币 | 否 | 无 | 0.000001 | 0.1% 手续费，滑点 0.15% | 365 天/年，单币 ≤ 25%（personal 为 33%） |
+
+> 美股、加股、加密货币建议**分账户、分目录**管理，各自用自己的 `--equity`。
+
+```bash
+pip install yfinance
+
+# 下载数据（yfinance 代码：美股 AAPL，加股 SHOP.TO，加密 BTC-USD）
+python -m swing_trader fetch --symbols NVDA,AAPL,MSFT,AMZN,META,TSLA,AMD,AVGO --out data_us
+python -m swing_trader fetch --symbols SPY --out idx           # 美股大盘过滤
+python -m swing_trader fetch --symbols SHOP.TO,RY.TO,TD.TO,CNQ.TO,ENB.TO,CP.TO --out data_ca
+python -m swing_trader fetch --symbols XIU.TO --out idx         # 加股大盘过滤
+python -m swing_trader fetch --symbols BTC-USD,ETH-USD,SOL-USD,BNB-USD,XRP-USD --out data_crypto
+
+# 回测
+python -m swing_trader backtest --config profiles/us.json --data data_us --index idx/SPY.csv
+python -m swing_trader backtest --config profiles/ca.json --data data_ca --index idx/XIU.TO.csv
+python -m swing_trader backtest --config profiles/crypto.json --data data_crypto --index data_crypto/BTC-USD.csv
+
+# 每日扫描（--peak 填账户历史最高权益，启用回撤熔断提示）
+python -m swing_trader scan --config profiles/us.json --data data_us --index idx/SPY.csv --equity 50000 --peak 52000
+```
+
+## 一、交易逻辑（通用框架）
 
 **只做右侧**：不抄底、不猜顶，等趋势确认后再入场，用止损控制错误的代价。
 
@@ -59,7 +102,7 @@ python -m swing_trader config --preset balanced > my_config.json
 python -m swing_trader backtest --data data --config my_config.json
 ```
 
-三种预设风格：
+预设风格（`personal` 见第〇节）：
 
 | 预设 | 每笔风险 | 最多持仓 | 特点 |
 |---|---|---|---|
@@ -75,7 +118,9 @@ python -m swing_trader backtest --data data --config my_config.json
 - `stop_atr_mult`、`trail_atr_mult`：止损宽窄，股性越活跃越要放宽。
 - `take_profit_r`、`take_profit_pct`：止盈的早晚和比例。
 - `time_stop_days`、`max_hold_days`：你的"短线"是 3 天还是 3 周。
-- 如果做港股/美股：`t_plus_one: false`，`price_limit: 0`，`stamp_tax`/`lot_size` 按市场改。
+- `exit_ma`：收盘跌破哪条均线离场（`ma_fast`/`ma_mid`/`none`）；`pullback_ma`：回踩哪条均线算买点。
+- `dd_reduce_at` / `dd_halt_at`：回撤熔断线。
+- 市场规则用 `--market cn/us/ca/crypto` 或配置文件里的 `"market"` 切换。
 
 建议流程：先选一个预设 → 用自己常看的 20～50 只股票回测 → 看「按形态统计」和「按离场原因统计」找出拖后腿的环节 → 一次只改一个参数 → 用不同时间段验证，避免过度拟合。
 
